@@ -11,9 +11,8 @@ body{margin:0;background:var(--langit);color:var(--tinta);font:16px/1.4 Verdana,
 main{max-width:460px;margin:auto}
 h1{margin:0;font:700 2rem Georgia,serif}
 #status{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0;font-weight:700}
-#lahan{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;background:var(--daun);padding:8px;border-radius:12px}
-#lahan button{aspect-ratio:1;border:0;border-radius:6px;background:#7fb069;font-size:1.6rem;cursor:pointer;padding:0}
-#lahan .t{background:var(--tanah)}#lahan .b{background:var(--basah)}
+#lahan{height:min(90vw,440px);border-radius:12px;overflow:hidden;touch-action:none;cursor:pointer}
+#lahan canvas{display:block}
 button:focus-visible{outline:3px solid var(--tinta)}
 .baris{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .aksi{border:2px solid var(--tinta);background:#fff;color:var(--tinta);border-radius:8px;padding:8px 10px;cursor:pointer;font:inherit}
@@ -30,15 +29,18 @@ td{padding:6px;border-bottom:1px solid #ddd}
 <p>Tanam, panen, lalu jual saat harga tinggi. Kumpulkan Rp5.000 untuk menang.</p>
 <div id="status"></div>
 <div class="baris" id="alat"></div>
-<div id="lahan"></div>
+<div id="lahan" aria-label="Lahan 3D"></div>
+<div class="baris"><button class="aksi" id="kiri">⟲ Putar kiri</button><button class="aksi" id="kanan">Putar kanan ⟳</button></div>
 <p id="pesan" role="status">Pilih Cangkul, lalu ketuk petak rumput.</p>
 <div class="baris">
 <button class="aksi" id="tidur">Tidur (hari berikutnya)</button>
 <button class="aksi" id="ulang">Mulai ulang</button>
 </div>
+<p><small>WASD/panah: jalan · Shift: lari · Spasi: pakai alat · Q/E atau 1–6: ganti alat · Z/C: putar kamera · T: tidur · R: lihat pasar</small></p>
 <h2>Pasar hari ini</h2>
 <table id="pasar"></table>
 </main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const T={lobak:{n:'Lobak',i:'🥕',beli:20,jual:35,hari:2},jagung:{n:'Jagung',i:'🌽',beli:50,jual:100,hari:4},stroberi:{n:'Stroberi',i:'🍓',beli:100,jual:230,hari:6}};
 const KEY='trades-farmer-v1';
@@ -53,12 +55,7 @@ function gambar(){
   ['Hari '+g.hari,'💰 Rp'+g.uang,'⚡ '+g.energi+'/30'].forEach(t=>{const s=document.createElement('span');s.textContent=t;$('status').append(s)});
   const alat=[['cangkul','⛏️ Cangkul'],['siram','💧 Siram'],['panen','🧺 Panen'],...Object.keys(T).map(k=>[k,T[k].i+' Benih '+g.benih[k]])];
   $('alat').replaceChildren(...alat.map(([k,t])=>tombol(t,()=>{g.alat=k;gambar()},g.alat===k)));
-  $('lahan').replaceChildren(...g.petak.map((p,i)=>{
-    const b=document.createElement('button');
-    b.className=p.s?(p.air?'b':'t'):'';
-    b.textContent=p.jenis?(p.umur>=T[p.jenis].hari?T[p.jenis].i:p.umur?'🌿':'🌱'):'';
-    b.setAttribute('aria-label','Petak '+(i+1));
-    b.onclick=()=>kerja(i);return b}));
+  lahan3D();
   $('pasar').replaceChildren(...Object.keys(T).map(k=>{
     const t=T[k],r=document.createElement('tr'),h=g.harga[k];
     const info=[t.i+' '+t.n+' ('+t.hari+' hari)','Jual Rp'+h+(h>g.lama[k]?' ▲':h<g.lama[k]?' ▼':'')];
@@ -100,6 +97,109 @@ $('ulang').onclick=e=>{
   if(!yakin){yakin=true;e.target.textContent='Ketuk lagi untuk menghapus';setTimeout(()=>{yakin=false;e.target.textContent='Mulai ulang'},3000);return}
   yakin=false;e.target.textContent='Mulai ulang';g=baru();pesan('Permainan baru dimulai.');simpan();
 };
+const wadah=$('lahan');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xcfe8e4);
+const kamera=new THREE.PerspectiveCamera(45,1,.1,100);
+const render=new THREE.WebGLRenderer({antialias:true});
+render.setPixelRatio(Math.min(devicePixelRatio,2));render.shadowMap.enabled=true;wadah.append(render.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x557744,.75));
+const matahari=new THREE.DirectionalLight(0xffffff,.6);matahari.position.set(5,9,3);matahari.castShadow=true;
+Object.assign(matahari.shadow.camera,{left:-8,right:8,top:8,bottom:-8});scene.add(matahari);
+const mat=c=>new THREE.MeshLambertMaterial({color:c});
+function benda(geo,warna,x,y,z,induk=scene){const m=new THREE.Mesh(geo,mat(warna));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;induk.add(m);return m}
+const kotak=(a,b,c)=>new THREE.BoxGeometry(a,b,c),kerucut=(r,t)=>new THREE.ConeGeometry(r,t,8),bola=r=>new THREE.SphereGeometry(r,10,8);
+benda(kotak(11,.6,11),0x5d9b55,0,-.45,0);
+const posisi=i=>[i%6-2.5,Math.floor(i/6)-2.5];
+const ubin=g.petak.map((_,i)=>{const [x,z]=posisi(i),m=benda(kotak(.92,.2,.92),0x7fb069,x,-.1,z);m.userData.i=i;return m});
+const tanaman=ubin.map((_,i)=>{const [x,z]=posisi(i),gr=new THREE.Group();gr.position.set(x,0,z);scene.add(gr);return gr});
+// rumah dan pohon
+benda(kotak(1.8,1.2,1.4),0xf3e3c3,-2.6,.45,-4.4);
+benda(new THREE.ConeGeometry(1.5,.9,4),0xc4533c,-2.6,1.5,-4.4).rotation.y=Math.PI/4;
+benda(kotak(.4,.7,.05),0x6b4230,-2.6,.2,-3.68);
+[[2,-4.4],[4.4,-3],[4.4,2],[-4.4,1],[-4.4,4.2]].forEach(([x,z])=>{benda(kotak(.25,.8,.25),0x6b4230,x,.25,z);benda(kerucut(.75,1.5),0x2f6b3c,x,1.3,z)});
+const petani=new THREE.Group();scene.add(petani);petani.position.set(0,0,3.8);
+benda(kotak(.4,.5,.25),0x2f5d8a,0,.45,0,petani);
+benda(bola(.2),0xf0c29a,0,.9,0,petani);
+benda(kerucut(.36,.22),0xf2c14e,0,1.11,0,petani);
+[-.11,.11].forEach(x=>benda(kotak(.13,.25,.15),0x3b2d25,x,.12,0,petani));
+const tujuan=petani.position.clone();
+function lahan3D(){
+  g.petak.forEach((p,i)=>{
+    ubin[i].material.color.set(p.s?(p.air?0x6b4230:0xa5673f):0x7fb069);
+    const gr=tanaman[i];
+    gr.children.forEach(c=>{c.geometry.dispose();c.material.dispose()});gr.clear();
+    if(!p.jenis)return;
+    const matang=p.umur>=T[p.jenis].hari,k=.45+.55*Math.min(1,p.umur/T[p.jenis].hari);
+    gr.scale.setScalar(k);
+    if(!matang){benda(kerucut(.18,.45),0x4f9d45,0,.22,0,gr);return}
+    if(p.jenis==='lobak'){benda(kerucut(.2,.35),0xe8792b,0,.15,0,gr).rotation.x=Math.PI;benda(kerucut(.18,.35),0x3f7d4a,0,.5,0,gr)}
+    else if(p.jenis==='jagung'){benda(kotak(.08,.8,.08),0x3f7d4a,0,.4,0,gr);benda(kotak(.2,.35,.2),0xf2c14e,.12,.5,0,gr)}
+    else{benda(bola(.24),0x3f7d4a,0,.18,0,gr);[[.22,0],[-.2,.1],[0,-.22]].forEach(([x,z])=>benda(bola(.09),0xd7263d,x,.25,z,gr))}
+  });
+}
+let sudut=0;
+function atur(){const w=wadah.clientWidth,h=wadah.clientHeight;render.setSize(w,h);kamera.aspect=w/h;kamera.updateProjectionMatrix()}
+addEventListener('resize',atur);atur();
+$('kiri').onclick=()=>sudut-=Math.PI/4;$('kanan').onclick=()=>sudut+=Math.PI/4;
+const sinar=new THREE.Raycaster(),titik=new THREE.Vector2();
+render.domElement.addEventListener('pointerdown',e=>{
+  const r=render.domElement.getBoundingClientRect();
+  titik.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
+  sinar.setFromCamera(titik,kamera);
+  const kena=sinar.intersectObjects([...ubin,...tanaman],true)[0];if(!kena)return;
+  let o=kena.object,i=o.userData.i;
+  if(i===undefined){while(!tanaman.includes(o))o=o.parent;i=tanaman.indexOf(o)}
+  const [x,z]=posisi(i);tujuan.set(x,0,z+.35);kerja(i);
+});
+const tekan=new Set();
+const sorot=new THREE.Mesh(new THREE.RingGeometry(.4,.52,4,1,Math.PI/4),new THREE.MeshBasicMaterial({color:0xffffff}));
+sorot.rotation.x=-Math.PI/2;sorot.position.y=.03;sorot.visible=false;scene.add(sorot);
+function petakDepan(){
+  const x=petani.position.x+Math.sin(petani.rotation.y)*.6,z=petani.position.z+Math.cos(petani.rotation.y)*.6;
+  const k=Math.round(x+2.5),b=Math.round(z+2.5);
+  return k<0||k>5||b<0||b>5?-1:b*6+k;
+}
+const daftar=['cangkul','siram','panen',...Object.keys(T)];
+function pilih(a){g.alat=a;gambar()}
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.code;
+  if(/^(Key[WASD]|Arrow|ShiftLeft|ShiftRight)/.test(k)){e.preventDefault();tekan.add(k);return}
+  const n=/^Digit([1-6])$/.exec(k);
+  if(!n&&!['Space','KeyE','KeyQ','KeyR','KeyZ','KeyC','KeyT'].includes(k))return;
+  e.preventDefault();if(e.repeat)return;
+  if(n)pilih(daftar[n[1]-1]);
+  else if(k==='Space'){const i=petakDepan();i<0?pesan('Hadapkan petani ke petak lahan.'):kerja(i)}
+  else if(k==='KeyQ'||k==='KeyE')pilih(daftar[(daftar.indexOf(g.alat)+(k==='KeyE'?1:5))%6]);
+  else if(k==='KeyZ')sudut-=Math.PI/4;
+  else if(k==='KeyC')sudut+=Math.PI/4;
+  else if(k==='KeyT')$('tidur').click();
+  else $('pasar').scrollIntoView({behavior:'smooth'});
+});
+addEventListener('keyup',e=>tekan.delete(e.code));
+addEventListener('blur',()=>tekan.clear());
+let lalu=0;
+function gerak(waktu){
+  const dt=Math.min(.05,(waktu-lalu)/1000||0);lalu=waktu;
+  const ada=(a,b)=>tekan.has(a)||tekan.has(b)?1:0;
+  const x=ada('KeyD','ArrowRight')-ada('KeyA','ArrowLeft'),z=ada('KeyS','ArrowDown')-ada('KeyW','ArrowUp');
+  if(x||z){
+    const c=Math.cos(sudut),n=Math.sin(sudut),dx=x*c+z*n,dz=z*c-x*n,p=petani.position;
+    const laju=(ada('ShiftLeft','ShiftRight')?4.5:2.5)*dt/Math.hypot(dx,dz);
+    p.x=Math.max(-4,Math.min(4,p.x+dx*laju));p.z=Math.max(-3.4,Math.min(5,p.z+dz*laju));
+    petani.rotation.y=Math.atan2(dx,dz);tujuan.copy(p);
+  }else{
+    const arah=tujuan.clone().sub(petani.position);
+    if(arah.length()>.02){petani.rotation.y=Math.atan2(arah.x,arah.z);petani.position.addScaledVector(arah,.15)}
+  }
+  const i=petakDepan();sorot.visible=i>=0;
+  if(i>=0){const [px,pz]=posisi(i);sorot.position.set(px,.03,pz)}
+}
+render.setAnimationLoop(waktu=>{
+  gerak(waktu);
+  kamera.position.set(Math.sin(sudut)*9,8,Math.cos(sudut)*9);kamera.lookAt(0,0,-.3);
+  render.render(scene,kamera);
+});
 gambar();
 </script>
 </body>
