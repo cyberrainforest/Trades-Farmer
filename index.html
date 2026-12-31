@@ -36,7 +36,7 @@ td{padding:6px;border-bottom:1px solid #ddd}
 <button class="aksi" id="tidur">Tidur (hari berikutnya)</button>
 <button class="aksi" id="ulang">Mulai ulang</button>
 </div>
-<p><small>WASD/panah: jalan · Shift: lari · Spasi: pakai alat · Q/E atau 1–6: ganti alat · Mouse: arahkan kamera (klik lahan dulu, Esc untuk keluar) · Klik: pakai alat · Z/C: putar kamera · T: tidur · R: lihat pasar</small></p>
+<p><small>WASD/panah: jalan · Shift: lari · Spasi: pakai alat · Q/E atau 1–6: ganti alat · Mouse: arahkan kamera (klik lahan dulu, Esc untuk keluar) · Klik: pakai alat · Z/C: putar kamera · Scroll: zoom · T: tidur · R: lihat pasar</small></p>
 <h2>Pasar hari ini</h2>
 <table id="pasar"></table>
 </main>
@@ -70,6 +70,7 @@ function gambar(){
 }
 function simpan(){try{localStorage.setItem(KEY,JSON.stringify(g))}catch(e){}gambar()}
 function kerja(i){
+  if(aksi)return;
   const p=g.petak[i],a=g.alat;
   if(!g.energi)return pesan('Energi habis. Tidur dulu.');
   if(a==='cangkul'&&!p.s)p.s=1;
@@ -77,7 +78,7 @@ function kerja(i){
   else if(a==='panen'&&p.jenis&&p.umur>=T[p.jenis].hari){g.hasil[p.jenis]++;delete p.jenis;p.umur=0}
   else if(T[a]&&p.s&&!p.jenis&&g.benih[a]){g.benih[a]--;p.jenis=a;p.umur=0}
   else return pesan('Tidak bisa di sini. Urutannya: cangkul, tanam benih, siram, lalu panen.');
-  g.energi--;pesan('Berhasil.');simpan();
+  mulaiAksi(a,i);g.energi--;pesan('Berhasil.');simpan();
 }
 $('tidur').onclick=()=>{
   g.petak.forEach(p=>{if(p.jenis&&p.air)p.umur++;p.air=false});
@@ -118,10 +119,49 @@ benda(new THREE.ConeGeometry(1.5,.9,4),0xc4533c,-2.6,1.5,-4.4).rotation.y=Math.P
 benda(kotak(.4,.7,.05),0x6b4230,-2.6,.2,-3.68);
 [[2,-4.4],[4.4,-3],[4.4,2],[-4.4,1],[-4.4,4.2]].forEach(([x,z])=>{benda(kotak(.25,.8,.25),0x6b4230,x,.25,z);benda(kerucut(.75,1.5),0x2f6b3c,x,1.3,z)});
 const petani=new THREE.Group();scene.add(petani);petani.position.set(0,0,3.8);
-benda(kotak(.4,.5,.25),0x2f5d8a,0,.45,0,petani);
-benda(bola(.2),0xf0c29a,0,.9,0,petani);
-benda(kerucut(.36,.22),0xf2c14e,0,1.11,0,petani);
-[-.11,.11].forEach(x=>benda(kotak(.13,.25,.15),0x3b2d25,x,.12,0,petani));
+const badan=new THREE.Group();petani.add(badan);
+benda(kotak(.4,.45,.26),0x4f8a45,0,.62,0,badan);
+benda(kotak(.42,.22,.28),0x8a5a36,0,.48,0,badan);
+benda(kotak(.3,.08,.3),0xd7263d,0,.86,0,badan);
+benda(bola(.2),0xd99a6c,0,1.05,0,badan);
+[-.07,.07].forEach(x=>benda(bola(.025),0x20150f,x,1.07,.19,badan));
+benda(new THREE.CylinderGeometry(.34,.34,.04,12),0xf2c14e,0,1.2,0,badan);
+benda(new THREE.CylinderGeometry(.16,.19,.16,12),0xf2c14e,0,1.29,0,badan);
+function sendi(x,y,induk){const q=new THREE.Group();q.position.set(x,y,0);induk.add(q);return q}
+const kaki=[-.11,.11].map(x=>{const q=sendi(x,.42,petani);benda(kotak(.14,.38,.16),0x8a5a36,0,-.18,0,q);benda(kotak(.16,.09,.24),0x3b2d25,0,-.37,.04,q);return q});
+const lengan=[-.27,.27].map(x=>{const q=sendi(x,.8,badan);benda(kotak(.11,.36,.13),0x4f8a45,0,-.16,0,q);benda(bola(.07),0xd99a6c,0,-.38,0,q);return q});
+const alatTangan={};
+function buatAlat(nama){const q=sendi(0,-.38,lengan[1]);q.visible=false;alatTangan[nama]=q;return q}
+let q=buatAlat('cangkul');benda(kotak(.05,.05,.65),0x8a5a36,0,0,.28,q);benda(kotak(.22,.2,.05),0x9aa3a8,0,-.09,.6,q);
+q=buatAlat('siram');benda(kotak(.2,.2,.24),0x3d7fc1,0,-.1,.12,q);benda(kotak(.05,.05,.28),0x3d7fc1,0,-.05,.36,q).rotation.x=-.3;
+const air=[0,1,2,3].map(()=>benda(bola(.035),0x6ec6ff,0,0,.5,q));
+q=buatAlat('panen');benda(new THREE.CylinderGeometry(.18,.13,.18,10),0xb9854a,0,-.1,.08,q);
+q=buatAlat('tanam');benda(bola(.11),0xe8d5a3,0,-.06,.03,q);
+var aksi=null;
+let fase=0;
+function mulaiAksi(a,i){
+  const nama=T[a]?'tanam':a,[x,z]=posisi(i),p=petani.position;
+  if(Math.hypot(x-p.x,z-p.z)>1)p.set(x,0,z+.6);
+  petani.rotation.y=Math.atan2(x-p.x,z-p.z);tujuan.copy(p);
+  aksi={nama,t:0};alatTangan[nama].visible=true;
+}
+function animasi(dt,jalan,lari){
+  let ayun=0,condong=0,kiri=0,kanan=0;
+  if(aksi){
+    aksi.t+=dt;const u=Math.min(1,aksi.t/.7);
+    if(aksi.nama==='cangkul'){const v=(u*2)%1;kanan=v<.6?-.4-2.2*v/.6:-2.6+2.2*(v-.6)/.4;kiri=kanan*.7;condong=v>.6?.3:0}
+    else if(aksi.nama==='siram'){kanan=-1.1;condong=.12;air.forEach((d,n)=>{const v=(u*3+n/4)%1;d.position.set((n%2-.5)*.08,-.05-v*.5,.5+v*.2)})}
+    else{condong=Math.sin(u*Math.PI)*.7;kanan=kiri=-Math.sin(u*Math.PI)*1.2}
+    if(u===1){alatTangan[aksi.nama].visible=false;aksi=null}
+  }else if(jalan){
+    fase+=dt*(lari?15:8);ayun=Math.sin(fase)*(lari?1:.5);condong=lari?.28:.04;
+    kiri=-ayun*(lari?1.3:.8);kanan=-kiri;
+  }
+  kaki[0].rotation.x=ayun;kaki[1].rotation.x=-ayun;
+  lengan[0].rotation.x=kiri;lengan[1].rotation.x=kanan;
+  badan.rotation.x=condong;
+  petani.position.y=!aksi&&jalan?Math.abs(Math.sin(fase))*(lari?.12:.04):0;
+}
 const tujuan=petani.position.clone();
 function lahan3D(){
   g.petak.forEach((p,i)=>{
@@ -142,7 +182,8 @@ function atur(){const w=wadah.clientWidth,h=wadah.clientHeight;render.setSize(w,
 addEventListener('resize',atur);atur();
 $('kiri').onclick=()=>sudut-=Math.PI/4;$('kanan').onclick=()=>sudut+=Math.PI/4;
 const sinar=new THREE.Raycaster(),titik=new THREE.Vector2();
-let tinggi=.65;
+let tinggi=.65,jarak=8;
+render.domElement.addEventListener('wheel',e=>{e.preventDefault();jarak=Math.max(3.5,Math.min(14,jarak+Math.sign(e.deltaY)*.7))},{passive:false});
 const kanvas=render.domElement;
 document.addEventListener('mousemove',e=>{
   if(document.pointerLockElement!==kanvas)return;
@@ -196,21 +237,24 @@ function gerak(waktu){
   const dt=Math.min(.05,(waktu-lalu)/1000||0);lalu=waktu;
   const ada=(a,b)=>tekan.has(a)||tekan.has(b)?1:0;
   const x=ada('KeyD','ArrowRight')-ada('KeyA','ArrowLeft'),z=ada('KeyS','ArrowDown')-ada('KeyW','ArrowUp');
-  if(x||z){
-    const c=Math.cos(sudut),n=Math.sin(sudut),dx=x*c+z*n,dz=z*c-x*n,p=petani.position;
-    const laju=(ada('ShiftLeft','ShiftRight')?4.5:2.5)*dt/Math.hypot(dx,dz);
+  const p=petani.position;let jalan=false,lari=false;
+  if(!aksi&&(x||z)){
+    const c=Math.cos(sudut),n=Math.sin(sudut),dx=x*c+z*n,dz=z*c-x*n;
+    lari=!!ada('ShiftLeft','ShiftRight');jalan=true;
+    const laju=(lari?4.5:2)*dt/Math.hypot(dx,dz);
     p.x=Math.max(-4,Math.min(4,p.x+dx*laju));p.z=Math.max(-3.4,Math.min(5,p.z+dz*laju));
-    petani.rotation.y=Math.atan2(dx,dz);tujuan.copy(p);
-  }else{
-    const arah=tujuan.clone().sub(petani.position);
-    if(arah.length()>.02){petani.rotation.y=Math.atan2(arah.x,arah.z);petani.position.addScaledVector(arah,.15)}
+    petani.rotation.y=Math.atan2(dx,dz);tujuan.set(p.x,0,p.z);
+  }else if(!aksi){
+    const dx=tujuan.x-p.x,dz=tujuan.z-p.z,d=Math.hypot(dx,dz);
+    if(d>.03){jalan=true;const l=Math.min(d,2*dt);p.x+=dx/d*l;p.z+=dz/d*l;petani.rotation.y=Math.atan2(dx,dz)}
   }
+  animasi(dt,jalan,lari);
   const i=petakDepan();sorot.visible=i>=0;
   if(i>=0){const [px,pz]=posisi(i);sorot.position.set(px,.03,pz)}
 }
 render.setAnimationLoop(waktu=>{
   gerak(waktu);
-  const p=petani.position,jarak=8,datar=Math.cos(tinggi)*jarak;
+  const p=petani.position,datar=Math.cos(tinggi)*jarak;
   kamera.position.set(p.x+Math.sin(sudut)*datar,Math.sin(tinggi)*jarak+.5,p.z+Math.cos(sudut)*datar);kamera.lookAt(p.x,.5,p.z);
   render.render(scene,kamera);
 });
