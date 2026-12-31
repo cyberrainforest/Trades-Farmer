@@ -36,7 +36,7 @@ td{padding:6px;border-bottom:1px solid #ddd}
 <button class="aksi" id="tidur">Tidur (hari berikutnya)</button>
 <button class="aksi" id="ulang">Mulai ulang</button>
 </div>
-<p><small>WASD/panah: jalan · Shift: lari · Spasi: pakai alat · Q/E atau 1–6: ganti alat · Z/C: putar kamera · T: tidur · R: lihat pasar</small></p>
+<p><small>WASD/panah: jalan · Shift: lari · Spasi: pakai alat · Q/E atau 1–6: ganti alat · Mouse: arahkan kamera (klik lahan dulu, Esc untuk keluar) · Klik: pakai alat · Z/C: putar kamera · T: tidur · R: lihat pasar</small></p>
 <h2>Pasar hari ini</h2>
 <table id="pasar"></table>
 </main>
@@ -142,7 +142,20 @@ function atur(){const w=wadah.clientWidth,h=wadah.clientHeight;render.setSize(w,
 addEventListener('resize',atur);atur();
 $('kiri').onclick=()=>sudut-=Math.PI/4;$('kanan').onclick=()=>sudut+=Math.PI/4;
 const sinar=new THREE.Raycaster(),titik=new THREE.Vector2();
-render.domElement.addEventListener('pointerdown',e=>{
+let tinggi=.65;
+const kanvas=render.domElement;
+document.addEventListener('mousemove',e=>{
+  if(document.pointerLockElement!==kanvas)return;
+  sudut-=e.movementX*.003;
+  tinggi=Math.max(.25,Math.min(1.3,tinggi+e.movementY*.003));
+});
+document.addEventListener('pointerlockchange',()=>pesan(document.pointerLockElement===kanvas?'Mode mouse aktif. Tekan Esc untuk memunculkan pointer.':'Ketuk lahan 3D untuk mengarahkan kamera dengan mouse.'));
+kanvas.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'&&kanvas.requestPointerLock){
+    if(e.button!==0)return;
+    if(document.pointerLockElement!==kanvas){kanvas.requestPointerLock();return}
+    const i=petakDepan();i<0?pesan('Hadapkan petani ke petak lahan.'):kerja(i);return;
+  }
   const r=render.domElement.getBoundingClientRect();
   titik.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
   sinar.setFromCamera(titik,kamera);
@@ -197,7 +210,8 @@ function gerak(waktu){
 }
 render.setAnimationLoop(waktu=>{
   gerak(waktu);
-  kamera.position.set(Math.sin(sudut)*9,8,Math.cos(sudut)*9);kamera.lookAt(0,0,-.3);
+  const p=petani.position,jarak=8,datar=Math.cos(tinggi)*jarak;
+  kamera.position.set(p.x+Math.sin(sudut)*datar,Math.sin(tinggi)*jarak+.5,p.z+Math.cos(sudut)*datar);kamera.lookAt(p.x,.5,p.z);
   render.render(scene,kamera);
 });
 gambar();
