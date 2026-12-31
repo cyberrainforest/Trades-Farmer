@@ -12,7 +12,11 @@ main{max-width:460px;margin:auto}
 h1{margin:0;font:700 2rem Georgia,serif}
 #status{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0;font-weight:700}
 #lahan{height:min(90vw,440px);border-radius:12px;overflow:hidden;touch-action:none;cursor:pointer}
+#lahan{position:relative}
 #lahan canvas{display:block}
+#info{position:absolute;left:8px;right:8px;bottom:8px;background:#fff;border:2px solid var(--tinta);border-radius:8px;padding:8px}
+#info[hidden]{display:none}
+#info p{margin:0 0 6px}
 button:focus-visible{outline:3px solid var(--tinta)}
 .baris{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .aksi{border:2px solid var(--tinta);background:#fff;color:var(--tinta);border-radius:8px;padding:8px 10px;cursor:pointer;font:inherit}
@@ -36,7 +40,7 @@ td{padding:6px;border-bottom:1px solid #ddd}
 <button class="aksi" id="tidur">Tidur (hari berikutnya)</button>
 <button class="aksi" id="ulang">Mulai ulang</button>
 </div>
-<p><small>WASD/panah: jalan · Shift: lari · Spasi: pakai alat · Q/E atau 1–6: ganti alat · Mouse: arahkan kamera (klik lahan dulu, Esc untuk keluar) · Klik: pakai alat · Z/C: putar kamera · Scroll: zoom · T: tidur · R: lihat pasar</small></p>
+<p><small>WASD/panah: jalan · Shift: lari · Spasi: pakai alat · Q/E atau 1–6: ganti alat · Mouse: arahkan kamera (klik lahan dulu, Esc untuk keluar) · Klik: pakai alat · Z/C: putar kamera · Scroll: zoom · Jalan ke pintu rumah untuk masuk · F/G: pakai perabot · T: tidur · R: lihat pasar</small></p>
 <h2>Pasar hari ini</h2>
 <table id="pasar"></table>
 </main>
@@ -232,6 +236,71 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>tekan.delete(e.code));
 addEventListener('blur',()=>tekan.clear());
+const OX=30;
+let diDalam=false,terbuka=false,kunciInfo='';
+const ruang=new THREE.Group();ruang.position.x=OX;scene.add(ruang);
+const R=(w,h,d,c,x,y,z)=>benda(kotak(w,h,d),c,x,y,z,ruang);
+R(6.4,.2,5.4,0xc99a62,0,-.1,0);
+R(6.4,1.6,.15,0xf3e3c3,0,.8,-2.7);
+[-3.2,3.2].forEach(x=>R(.15,1.6,5.4,0xe8d3a8,x,.8,0));
+R(1,.02,.5,0xc4533c,0,.02,2.35);
+// kasur
+R(1.3,.35,2,0x8a5a36,-2.4,.18,-1.5);R(1.2,.15,1.5,0x3d7fc1,-2.4,.43,-1.25);R(.8,.15,.4,0xffffff,-2.4,.46,-2.25);
+// kulkas
+R(.9,1.5,.7,0xdfe7ea,2.5,.75,-2.25);
+R(.75,.5,.02,0x7fa9b8,2.5,1,-1.89);
+const engsel=new THREE.Group();engsel.position.set(2.05,0,-1.87);ruang.add(engsel);
+benda(kotak(.9,1.5,.08),0xf4f8f9,.45,.75,0,engsel);benda(kotak(.06,.4,.06),0x6b7a80,.75,.85,.08,engsel);
+// meja dan kursi
+R(1.3,.1,.9,0x8a5a36,1.8,.65,.5);[[-.55,-.35],[.55,-.35],[-.55,.35],[.55,.35]].forEach(([x,z])=>R(.1,.6,.1,0x6b4230,1.8+x,.3,.5+z));
+R(.3,.03,.4,0xffffff,1.8,.72,.5);R(.5,.35,.5,0x6b4230,1.8,.18,1.35);
+// rak buku dan tanaman
+R(1.4,1.1,.4,0x6b4230,0,.55,-2.4);[0xd7263d,0x3f7d4a,0xf2c14e,0x3d7fc1].forEach((c,n)=>R(.18,.35,.1,c,-.4+n*.27,.75,-2.17));
+R(.35,.3,.35,0xa5673f,-2.7,.15,1.9);benda(bola(.3),0x3f7d4a,-2.7,.55,1.9,ruang);
+const penghalang=[[-2.4,-1.5,.85,1.2],[2.5,-2.25,.65,.55],[1.8,.5,.85,.65],[0,-2.4,.9,.4]];
+function bolehJalan(x,z){return !diDalam||!penghalang.some(([a,b,w,d])=>Math.abs(x-OX-a)<w&&Math.abs(z-b)<d)}
+function pindah(masuk){
+  diDalam=masuk;terbuka=false;aksi=null;tekan.clear();Object.values(alatTangan).forEach(a=>a.visible=false);
+  petani.position.set(masuk?OX:-2.6,0,masuk?1.7:-2.6);petani.rotation.y=masuk?Math.PI:0;
+  tujuan.copy(petani.position);sudut=0;jarak=masuk?6.5:8;tinggi=masuk?.85:.65;
+  scene.background.set(masuk?0x3a2f2a:0xcfe8e4);
+  pesan(masuk?'Kamu di dalam rumah.':'Kamu kembali ke pertanian.');
+}
+const info=document.createElement('div');info.id='info';info.hidden=true;wadah.append(info);
+function makan(){
+  const k=Object.keys(T).find(k=>g.hasil[k]);
+  if(!k)return pesan('Kulkas kosong. Panen dulu.');
+  if(g.energi>=30)return pesan('Energimu masih penuh.');
+  g.hasil[k]--;g.energi=Math.min(30,g.energi+10);pesan('Kamu makan '+T[k].n+'. Energi bertambah.');simpan();
+}
+function benar(){
+  if(!diDalam)return[];
+  const x=petani.position.x-OX,z=petani.position.z,dekat=(a,b,r)=>Math.hypot(x-a,z-b)<r;
+  if(!dekat(2.5,-2.25,1.3))terbuka=false;
+  if(dekat(-2.4,-1.5,1.6))return['Kasur: tidur memulihkan energi.',['KeyF','F Tidur',()=>$('tidur').click()]];
+  if(dekat(2.5,-2.25,1.3)){
+    if(!terbuka)return['Kulkas menyimpan hasil panenmu.',['KeyF','F Buka kulkas',()=>terbuka=true]];
+    const isi=Object.keys(T).map(k=>T[k].n+' '+g.hasil[k]).join(', ');
+    return['Isi: '+isi,['KeyG','G Makan (+10 energi)',makan],['KeyF','F Tutup',()=>terbuka=false]];
+  }
+  if(dekat(1.8,.5,1.3))return['Meja: catatan harga pasar.',['KeyF','F Baca',()=>pesan(Object.keys(T).map(k=>T[k].n+' Rp'+g.harga[k]).join(', '))]];
+  if(dekat(0,2.3,.9))return['Pintu menuju pertanian.',['KeyF','F Keluar rumah',()=>pindah(false)]];
+  return[];
+}
+let pilihanInfo=[];
+function perbaruiInfo(){
+  const [teks,...opsi]=benar();pilihanInfo=opsi;
+  engsel.rotation.y+=((terbuka?-1.8:0)-engsel.rotation.y)*.15;
+  const kunci=(teks||'')+opsi.map(o=>o[1]).join();
+  if(kunci===kunciInfo)return;kunciInfo=kunci;
+  info.hidden=!teks;if(!teks)return;
+  const p=document.createElement('p');p.textContent=teks;
+  info.replaceChildren(p,...opsi.map(o=>tombol(o[1],o[2])));
+}
+addEventListener('keydown',e=>{
+  if(e.repeat||e.ctrlKey||e.metaKey)return;
+  const o=pilihanInfo.find(o=>o[0]===e.code);if(o){e.preventDefault();o[2]()}
+});
 let lalu=0;
 function gerak(waktu){
   const dt=Math.min(.05,(waktu-lalu)/1000||0);lalu=waktu;
@@ -242,13 +311,16 @@ function gerak(waktu){
     const c=Math.cos(sudut),n=Math.sin(sudut),dx=x*c+z*n,dz=z*c-x*n;
     lari=!!ada('ShiftLeft','ShiftRight');jalan=true;
     const laju=(lari?4.5:2)*dt/Math.hypot(dx,dz);
-    p.x=Math.max(-4,Math.min(4,p.x+dx*laju));p.z=Math.max(-3.4,Math.min(5,p.z+dz*laju));
+    const bx=diDalam?OX:0,nx=Math.max(bx-(diDalam?2.9:4),Math.min(bx+(diDalam?2.9:4),p.x+dx*laju)),nz=Math.max(diDalam?-2.4:-3.4,Math.min(diDalam?2.4:5,p.z+dz*laju));
+    if(bolehJalan(nx,p.z))p.x=nx;if(bolehJalan(p.x,nz))p.z=nz;
     petani.rotation.y=Math.atan2(dx,dz);tujuan.set(p.x,0,p.z);
   }else if(!aksi){
     const dx=tujuan.x-p.x,dz=tujuan.z-p.z,d=Math.hypot(dx,dz);
     if(d>.03){jalan=true;const l=Math.min(d,2*dt);p.x+=dx/d*l;p.z+=dz/d*l;petani.rotation.y=Math.atan2(dx,dz)}
   }
   animasi(dt,jalan,lari);
+  if(!diDalam&&jalan&&Math.hypot(p.x+2.6,p.z+3.4)<.5)pindah(true);
+  perbaruiInfo();
   const i=petakDepan();sorot.visible=i>=0;
   if(i>=0){const [px,pz]=posisi(i);sorot.position.set(px,.03,pz)}
 }
